@@ -14,6 +14,7 @@
 <table id="motion"><tr><th></th><th>Case</th><th>Expected</th><th>Got</th><th>Sound vs. middle of swing</th><th>Strength</th></tr></table>
 <h2>Sound</h2>
 <table id="sound"><tr><th></th><th>Check</th><th>Result</th></tr></table>
+<script src="../glyphs.js"></script>
 <script src="../audio.js"></script>
 <script src="../strum.js"></script>
 <script>
@@ -168,7 +169,7 @@ function pitchOf(data, rate, expected) {
 async function soundTests() {
   let worst = 0;
   for (const kind of ['acoustic', 'electric']) {
-    for (const n of new Set(Object.keys(CHORDS).flatMap((c) => [...chordNotes(c), ...chordNotes(c, true)]).filter(Boolean))) {
+    for (const n of new Set([...NECK_NOTES, ...Object.keys(CHORDS).flatMap((c) => [...chordNotes(c), ...chordNotes(c, true)]).filter(Boolean)])) {
       const cents = 1200 * Math.log2(pitchOf(renderPluck(n, STRING_KINDS[kind]), RATE, hz(n)) / hz(n));
       if (Math.abs(cents) > Math.abs(worst)) worst = cents;
     }
@@ -183,6 +184,20 @@ async function soundTests() {
     return [...steps].some((s) => !want.includes(s)) || !steps.has(want[1]) || !steps.has(0);
   });
   report('sound', !wrong.length, 'Every chord has the right notes', wrong.join(' ') || `${Object.keys(CHORDS).length} chords`);
+
+  // Fretboard: shapes get their names, and a pressed shape plays exactly what is pressed.
+  const shapes = {
+    ...Object.fromEntries(Object.entries(CHORDS).map(([name, shape]) => [shape, name])),
+    x02010: 'Am7', x32000: 'Cmaj7', xx0233: 'Dsus4', xx0230: 'Dsus2', x355xx: 'C5', '022xxx': 'E5',
+    '032010': 'C/E', '002220': 'A/E', '2x0232': 'D/F#', x13331: 'Bb', 244222: 'F#m', 131111: 'Fm7', x35543: 'Cm', x35553: 'C', xx0232: 'D',
+    xx0000: 'Em7/D', '000000': '?', xxxxxx: null, '5xxxxx': '?',
+  };
+  const misnamed = Object.entries(shapes).filter(([shape, name]) => chordName(shape) !== name).map(([s, n]) => `${s}: ${chordName(s)} (want ${n})`);
+  report('sound', !misnamed.length, 'Fretboard shapes get the right names', misnamed.join(', ') || `${Object.keys(shapes).length} shapes`);
+  const shapeNotes = JSON.stringify(chordNotes('x355xx', true));
+  const glyphsMissing = Object.keys(shapes).map(chordName).filter((n) => n && [...n].some((ch) => !GLYPHS[ch]));
+  report('sound', shapeNotes === '[null,48,55,60,null,null]' && !glyphsMissing.length && NECK_NOTES.length === 36,
+    'Fretboard plays what is pressed, and every name can be drawn', `x355xx = ${shapeNotes}${glyphsMissing.length ? '; no letters for ' + glyphsMissing.join(' ') : ''}`);
 
   const rate = 48000;
   const play = async (sound, chord, dir, strength, again = 0) => {
