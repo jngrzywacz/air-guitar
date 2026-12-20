@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Air Guitar</title>
+<meta name="description" content="Hold a chord, swing your phone, play guitar.">
+<meta name="theme-color" content="#050304">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Air Guitar">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="closed">
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <header>
+    <div class="row" id="sets" role="group" aria-label="Chord set"></div>
+    <div class="row" id="sounds" role="group" aria-label="Guitar sound"></div>
+    <button id="gear" aria-label="Settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><path d="M12 4h6v6h-6zM6 14h6v6H6z"/></svg>
+    </button>
+  </header>
+
+  <div id="strings" aria-label="Guitar strings. Swipe across them to strum."><p id="hint" role="status"></p></div>
+
+  <div id="deck" role="group" aria-label="Chords"></div>
+
+  <div id="notice" role="alert" hidden>
+    <p></p>
+    <button class="do"></button>
+    <button class="close" aria-label="Close">✕</button>
+  </div>
+
+  <section id="panel" role="dialog" aria-label="Settings" hidden>
+    <h2>Swing sensitivity</h2>
+    <p>Swing now to try it. The bar has to reach the line.</p>
+    <div id="meter" aria-hidden="true"><i></i></div>
+    <div class="row" id="levels" role="group" aria-label="Swing sensitivity"></div>
+    <p class="ends"><span>Big swings only</span><span>Small flicks</span></p>
+
+    <div id="vibe"><h2>Vibration</h2><div class="row" role="group" aria-label="Vibration"><button data-on="1">On</button><button data-on="">Off</button></div></div>
+
+    <h2>Motion</h2>
+    <p id="motion"></p>
+    <button id="motionAgain" class="wide">Turn on motion</button>
+
+    <div id="install"><h2>Put it on your home screen</h2><p></p><button class="wide">Install</button></div>
+
+    <h2>No sound?</h2>
+    <p id="soundhelp"></p>
+
+    <button id="done" class="wide main">Back to the stage</button>
+  </section>
+
+  <button id="intro">
+    <span class="sign" role="img" aria-label="Air Guitar"></span>
+    <span class="how">Hold a chord.<br>Swing your phone.</span>
+    <span class="go">Tap to play</span>
+    <span class="safe">Sound on. Grip tight. Mind the TV.</span>
+  </button>
+</div>
+<script src="glyphs.js"></script>
+<script src="audio.js"></script>
+<script src="strum.js"></script>
+<script src="stage.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
