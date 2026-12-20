@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Air Guitar tests</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px; max-width: 1000px; }
+  table { border-collapse: collapse; margin-bottom: 28px; }
+  td, th { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid #ddd; }
+  .ok { color: #08730f; } .bad { color: #c00; font-weight: 700; }
+</style>
+<h1>Air Guitar tests</h1>
+<p id="sum">Running…</p>
+<h2>Strum detection with made-up swings</h2>
+<table id="motion"><tr><th></th><th>Case</th><th>Expected</th><th>Got</th><th>Sound vs. middle of swing</th><th>Strength</th></tr></table>
+<h2>Sound</h2>
+<table id="sound"><tr><th></th><th>Check</th><th>Result</th></tr></table>
+<script src="../audio.js"></script>
+<script src="../strum.js"></script>
+<script>
+// --- A pretend phone ---------------------------------------------------------------
+let seed = 7;
+const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const noise = () => (random() + random() + random() + random() - 2) * 1.0;
+const G = 9.81;
+
+// Smooth human move: position goes 0 -> 1 as u goes 0 -> 1.
+const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u));
+
+// moves: [{ at, len, to }] heights in metres. Returns height(t) in metres, t in seconds.
+function path(moves) {
+  return (t) => {
+    let h = 0;
+    for (const m of moves) h += (m.to - (m.from ?? 0)) * ease((t - m.at) / m.len);
+    return h;
+  };
+}
+function strokes(list) {
+  let h = 0;
+  return list.map((s) => {
+    const m = { at: s.at, len: s.len, from: h, to: h + s.by };
+    h += s.by;
+    return m;
+  });
+}
+
+// Samples a movement the way a phone would, and runs it through the real detector.
+// The phone tilts with the swing and also moves forwards, like a forearm does.
+function run({ height, seconds, level = 3, rate = 60, ios = false, gyro = true, shake = null, jitter = 2, sideways = 0.35, tiltError = 0.04 }) {
+  const detector = new StrumDetector(level);
+  const hits = [];
+  const d = 0.002;
+  let wait = 0;
+  for (let t = 0; t < seconds; t += 1 / rate) {
+    const acc = (f) => (f(t + d) - 2 * f(t) + f(t - d)) / (d * d);
+    let up = acc(height);
+    let fwd = up * sideways;
+    if (shake) { const s = shake(t, hits); up += s[0]; fwd += s[1]; }
+    const tilt = 0.6 + 1.4 * height(t);
+    // World (forward, up) -> phone axes (y along the phone, z out of the screen)
+    const turn = (f, u, a) => ({ x: 0, y: f * Math.cos(a) + u * Math.sin(a), z: -f * Math.sin(a) + u * Math.cos(a) });
+    const n = () => noise() * 0.12;
+    const full = turn(fwd, up + G, tilt);
+    const gravity = turn(0, G, tilt + tiltError); // phones never know the tilt exactly
+    const sign = ios ? -1 : 1;
+    const g = { x: sign * (full.x + n()), y: sign * (full.y + n()), z: sign * (full.z + n()) };
+    const a = gyro ? { x: g.x - sign * gravity.x, y: g.y - sign * gravity.y, z: g.z - sign * gravity.z } : null;
+    const hit = detector.add(t * 1000 + noise() * jitter, a, g);
+    if (hit) hits.push({ ...hit, t });
+  }
+  return hits;
+}
+
+// --- Motion cases ---------------------------------------------------------------------
+let passed = 0, failed = 0;
+function report(table, ok, ...cells) {
+  ok ? passed++ : failed++;
+  const row = document.getElementById(table).insertRow();
+  row.insertCell().innerHTML = ok ? '<span class=ok>pass</span>' : '<span class=bad>FAIL</span>';
+  cells.forEach((c) => (row.insertCell().textContent = c));
+}
+
+function motionCase(name, moves, options, { count = null, max = null } = {}) {
+  const height = path(moves);
+  const last = moves.length ? Math.max(...moves.map((m) => m.at + m.len)) : 0;
+  const hits = run({ height, seconds: last + 1.5, ...options });
+  const want = moves.filter((m) => !m.silent);
+  let ok;
+  let timing = '';
+  if (max !== null) {
+    ok = hits.length <= max;
+  } else {
+    ok = hits.length === want.length && want.every((m, i) => hits[i].dir === (m.to < m.from ? 'down' : 'up') && hits[i].t > m.at - 0.05 && hits[i].t < m.at + m.len);
+    if (ok) {
+      const off = want.map((m, i) => (hits[i].t - m.at - m.len / 2) * 1000);
+      timing = `${Math.round(Math.min(...off))} to ${Math.round(Math.max(...off))} ms`;
+    }
+  }
+  const power = hits.length ? `${Math.min(...hits.map((h) => h.strength)).toFixed(2)} – ${Math.max(...hits.map((h) => h.strength)).toFixed(2)}` : '';
+  report('motion', ok, name, max !== null ? `${max} or fewer` : want.length, hits.length + (ok ? '' : ' ' + hits.map((h) => `${h.dir[0]}@${h.t.toFixed(2)}`).join(' ')), timing, power);
+  return hits;
+}
+
+const beat = (n, every, len, by) => strokes(Array.from({ length: n }, (_, i) => ({ at: 0.5 + i * every, len, by: i % 2 ? by : -by })));
+const mean = (hits) => hits.reduce((s, h) => s + h.strength, 0) / (hits.length || 1);
+
+for (const ios of [false, true]) {
+  const tag = ios ? 'iPhone signs: ' : 'Android signs: ';
+  motionCase(tag + 'slow, down and up, one every 0.8 s', beat(10, 0.8, 0.4, 0.35), { ios });
+  motionCase(tag + 'normal, 4 per second', beat(20, 0.25, 0.25, 0.28), { ios });
+  motionCase(tag + 'fast, 8 per second', beat(40, 0.125, 0.125, 0.12), { ios });
+  motionCase(tag + 'very fast flicks, 10 per second', beat(40, 0.1, 0.1, 0.08), { ios });
+  motionCase(tag + 'hard, big swings', beat(12, 0.5, 0.22, 0.6), { ios });
+  motionCase(tag + 'one single down swing, sudden stop', strokes([{ at: 0.5, len: 0.2, by: -0.4 }]), { ios });
+}
+motionCase('One hard swing with the hand bouncing back 15%', strokes([{ at: 0.5, len: 0.18, by: -0.5 }]).concat({ at: 0.66, len: 0.16, from: 0, to: 0.075, silent: true }), {});
+motionCase('Fast, with light up strums', strokes(Array.from({ length: 24 }, (_, i) => ({ at: 0.5 + i * 0.16, len: i % 2 ? 0.16 : 0.12, by: i % 2 ? 0.13 : -0.13 }))), {});
+motionCase('Only down swings, hand lifted back slowly', [0, 1, 2, 3].flatMap((i) => [
+  { at: 0.5 + i * 1.2, len: 0.25, from: 0.35, to: 0 }, { at: 0.8 + i * 1.2, len: 0.85, from: 0, to: 0.35, silent: true }]), {});
+motionCase('Vibration motor buzzing after each strum', beat(16, 0.3, 0.25, 0.28), { shake: (t, hits) => { const s = hits.at(-1); return s && t - s.t < 0.04 ? [noise() * 5, noise() * 5] : [0, 0]; } });
+motionCase('Slow sensor, 30 readings per second', beat(16, 0.3, 0.28, 0.3), { rate: 30 });
+motionCase('Fast sensor, 120 readings per second', beat(16, 0.3, 0.28, 0.3), { rate: 120 });
+motionCase('Uneven timing between readings', beat(16, 0.3, 0.28, 0.3), { jitter: 6 });
+motionCase('Phone without gyroscope', beat(16, 0.3, 0.28, 0.3), { gyro: false });
+motionCase('Strumming with shaky hands', beat(16, 0.3, 0.28, 0.3), { shake: (t) => [1.8 * Math.sin(t * 57), 1.5 * Math.sin(t * 49)] });
+const step = (t, hz, size) => [size * Math.sin(2 * Math.PI * hz * t) + 0.4 * size * Math.sin(4 * Math.PI * hz * t + 1), size * 0.5 * Math.sin(2 * Math.PI * hz * t + 2)];
+motionCase('Strumming while walking', beat(16, 0.3, 0.28, 0.35), { shake: (t) => step(t, 1.9, 2.5) });
+
+motionCase('Phone held still, 20 s', [], { seconds: 20 }, { max: 0 });
+motionCase('Shaky hands, 20 s', [], { seconds: 20, shake: (t) => [2.5 * Math.sin(t * 50) + noise(), 2.5 * Math.sin(t * 43)] }, { max: 0 });
+motionCase('Walking, 20 s', [], { seconds: 20, shake: (t) => step(t, 1.9, 3.2) }, { max: 0 });
+motionCase('Slowly lifting the phone to look at it', strokes([{ at: 0.5, len: 1.1, by: 0.4 }, { at: 2.5, len: 1.1, by: -0.4 }]), {}, { max: 0 });
+motionCase('Turning the phone over in the hand, 10 s', [], { seconds: 10, tiltError: 0.1, shake: (t) => [Math.sin(t * 4) * 1.5, Math.cos(t * 3) * 2] }, { max: 0 });
+for (let level = 1; level <= 5; level++) motionCase(`Sensitivity ${level}: hard swings`, beat(10, 0.5, 0.22, 0.6), { level });
+motionCase('Sensitivity 5: tiny wrist flicks', beat(16, 0.3, 0.2, 0.06), { level: 5 });
+motionCase('Sensitivity 1: the same tiny flicks stay quiet', beat(16, 0.3, 0.2, 0.06), { level: 1 }, { max: 0 });
+
+const soft = mean(run({ height: path(beat(10, 0.6, 0.4, 0.25)), seconds: 7 }));
+const medium = mean(run({ height: path(beat(10, 0.6, 0.28, 0.3)), seconds: 7 }));
+const hard = mean(run({ height: path(beat(10, 0.6, 0.2, 0.5)), seconds: 7 }));
+report('motion', soft + 0.15 < medium && medium + 0.15 < hard, 'Harder swings give more strength', 'soft < medium < hard', [soft, medium, hard].map((x) => x.toFixed(2)).join(' < '));
+
+// --- Sound ----------------------------------------------------------------------------------
+function pitchOf(data, rate, expected) {
+  // Strongest repeat length near the expected one, measured over many periods.
+  const many = Math.max(4, Math.floor((0.08 * rate) / (rate / expected)));
+  const centre = (rate / expected) * many;
+  const score = (lag) => { let s = 0; for (let i = 8000; i < 8000 + 12000; i++) s += data[i] * data[i + lag]; return s; };
+  let best = 0, at = 0;
+  for (let lag = Math.floor(centre * 0.985); lag <= centre * 1.015; lag++) { const s = score(lag); if (s > best) [best, at] = [s, lag]; }
+  const [a, b, c] = [score(at - 1), best, score(at + 1)];
+  return (rate * many) / (at + (a - c) / (2 * (a - 2 * b + c)));
+}
+
+async function soundTests() {
+  let worst = 0;
+  for (const kind of ['acoustic', 'electric']) {
+    for (const n of new Set(Object.keys(CHORDS).flatMap((c) => [...chordNotes(c), ...chordNotes(c, true)]).filter(Boolean))) {
+      const cents = 1200 * Math.log2(pitchOf(renderPluck(n, STRING_KINDS[kind]), RATE, hz(n)) / hz(n));
+      if (Math.abs(cents) > Math.abs(worst)) worst = cents;
+    }
+  }
+  report('sound', Math.abs(worst) < 6, 'Every string is in tune', `worst is ${worst.toFixed(1)} cents off (100 = one fret)`);
+
+  const names = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
+  const wrong = Object.keys(CHORDS).filter((c) => {
+    const root = Number(Object.keys(names).find((k) => names[k] === c[0]));
+    const steps = new Set(chordNotes(c).filter(Boolean).map((n) => (n - root + 12) % 12));
+    const want = c.endsWith('m') ? [0, 3, 7] : c.endsWith('7') ? [0, 4, 7, 10] : [0, 4, 7];
+    return [...steps].some((s) => !want.includes(s)) || !steps.has(want[1]) || !steps.has(0);
+  });
+  report('sound', !wrong.length, 'Every chord has the right notes', wrong.join(' ') || `${Object.keys(CHORDS).length} chords`);
+
+  const rate = 48000;
+  const play = async (sound, chord, dir, strength, again = 0) => {
+    const ctx = new OfflineAudioContext(2, rate * 1.5, rate);
+    const guitar = new Guitar(ctx);
+    guitar.sound = sound;
+    guitar.strum(chord, dir, strength);
+    for (let i = 1; i <= again; i++) ctx.suspend(i * 0.125).then(() => { guitar.strum(chord, i % 2 ? 'up' : 'down', strength); ctx.resume(); });
+    const data = (await ctx.startRendering()).getChannelData(0);
+    const rms = (from, to) => Math.sqrt(data.slice(from * rate, to * rate).reduce((s, x) => s + x * x, 0) / ((to - from) * rate));
+    const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+    const first = data.findIndex((x) => Math.abs(x) > peak * 0.05);
+    let low = 0, bass = 0, all = 0; // share of the sound below about 200 Hz
+    for (let i = 0; i < rate * 0.3; i++) { low += 0.026 * (data[i] - low); bass += low * low; all += data[i] * data[i]; }
+    return { early: rms(0, 0.3), late: rms(0.6, 0.9), peak, first: (first / rate) * 1000, bass: Math.sqrt(bass / all) };
+  };
+  for (const sound of ['acoustic', 'clean', 'rock']) {
+    const weak = await play(sound, 'E', 'down', 0.1);
+    const strong = await play(sound, 'E', 'down', 1);
+    const up = await play(sound, 'E', 'up', 1);
+    const chk = await play(sound, null, 'down', 0.8);
+    const many = await play(sound, 'E', 'down', 1, 8);
+    report('sound', strong.early > weak.early * 2, `${sound}: hard is louder than soft`, `${(20 * Math.log10(strong.early / weak.early)).toFixed(1)} dB`);
+    report('sound', up.bass < strong.bass * 0.8, `${sound}: up sounds thinner than down`, `bass share ${up.bass.toFixed(2)} vs ${strong.bass.toFixed(2)}`);
+    report('sound', chk.late < strong.late * 0.06 && chk.early > strong.early * 0.08, `${sound}: no chord is a short "chk"`, `${chk.early.toFixed(3)} then ${chk.late.toFixed(4)} (chord: ${strong.early.toFixed(3)} then ${strong.late.toFixed(3)})`);
+    report('sound', many.peak < 0.96 && strong.peak > 0.25, `${sound}: loud but not clipped in fast playing`, `peak ${many.peak.toFixed(2)}`);
+    report('sound', strong.first < 4, `${sound}: starts at once`, `${strong.first.toFixed(2)} ms after the swing is noticed`);
+  }
+}
+soundTests().catch((e) => report('sound', false, 'Crashed', String(e))).then(() => {
+  document.getElementById('sum').textContent = `${passed} passed, ${failed} failed`;
+  document.getElementById('sum').className = failed ? 'bad' : 'ok';
+});
+</script>
+</html>
