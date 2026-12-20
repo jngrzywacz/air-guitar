@@ -16,15 +16,40 @@ const CHORDS = {
 };
 const ROOTS = { A: 45, B: 47, C: 48, D: 50, E: 40, F: 41, G: 43 };
 
-// Notes for the six strings; null = not played. Distortion turns full chords into mud,
-// so there the middle note becomes a fifth, which is what rock players do (power chords).
+// Notes for the six strings; null = not played. `name` is a chord name, or a shape from the
+// fretboard such as 'x02210'. Distortion turns full chords into mud, so for named chords the
+// middle note becomes a fifth, which is what rock players do (power chords). A shape you
+// pressed yourself is played as it is.
 function chordNotes(name, power = false) {
-  return [...CHORDS[name]].map((fret, i) => {
+  const named = name in CHORDS;
+  return [...(named ? CHORDS[name] : name)].map((fret, i) => {
     if (fret === 'x') return null;
     const note = OPEN_STRINGS[i] + Number(fret);
     const step = (note - ROOTS[name[0]] + 24) % 12;
-    return power && (step === 3 || step === 4) ? note + 7 - step : note;
+    return named && power && (step === 3 || step === 4) ? note + 7 - step : note;
   });
+}
+
+// The name of whatever shape is pressed on the fretboard, like 'Am', 'G7' or 'D/F#'.
+// '?' when it is no chord we know, null when every string is muted.
+const NOTE_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const KINDS = [
+  ['', [0, 4, 7]], ['m', [0, 3, 7]], ['7', [0, 4, 7, 10]], ['m7', [0, 3, 7, 10]], ['maj7', [0, 4, 7, 11]],
+  ['5', [0, 7]], ['sus4', [0, 5, 7]], ['sus2', [0, 2, 7]], ['6', [0, 4, 7, 9]], ['m6', [0, 3, 7, 9]],
+  ['add9', [0, 2, 4, 7]], ['dim', [0, 3, 6]], ['7', [0, 4, 10]],
+];
+function chordName(shape) {
+  const notes = chordNotes(shape).filter((n) => n !== null);
+  if (!notes.length) return null;
+  const bass = notes[0] % 12;
+  const have = new Set(notes.map((n) => n % 12));
+  const fits = (root, steps) => steps.length === have.size && steps.every((s) => have.has((root + s) % 12));
+  // The lowest note is usually the root; otherwise it is a chord over another bass note.
+  for (const [kind, steps] of KINDS) if (fits(bass, steps)) return NOTE_NAMES[bass] + kind;
+  for (const [kind, steps] of KINDS) {
+    for (let root = 0; root < 12; root++) if (fits(root, steps)) return NOTE_NAMES[root] + kind + '/' + NOTE_NAMES[bass];
+  }
+  return '?';
 }
 
 const STRING_KINDS = {
@@ -104,10 +129,15 @@ function pluckBuffer(kind, midi) {
   return plucks.get(key);
 }
 
-// Prepares every note in small steps, so the page stays responsive. `firstChords` go first.
-function preparePlucks(firstChords, done = () => {}) {
+// Every note the fretboard can play: open strings up to the fifth fret.
+const NECK_NOTES = OPEN_STRINGS.flatMap((open) => [0, 1, 2, 3, 4, 5].map((fret) => open + fret));
+
+// Prepares every note in small steps, so the page stays responsive. `firstNotes` and the
+// notes of `firstChords` go first. Notes already made are skipped.
+function preparePlucks(firstChords, done = () => {}, firstNotes = []) {
   const jobs = new Map();
-  const want = (kind, midi) => jobs.set(kind + midi, [kind, midi]);
+  const want = (kind, midi) => !plucks.has(kind + midi) && jobs.set(kind + midi, [kind, midi]);
+  firstNotes.forEach((n) => (want('electric', n), want('acoustic', n)));
   for (const name of [...firstChords, ...Object.keys(CHORDS)]) {
     chordNotes(name).forEach((n) => n && (want('electric', n), want('acoustic', n)));
     chordNotes(name, true).forEach((n) => n && want('electric', n));

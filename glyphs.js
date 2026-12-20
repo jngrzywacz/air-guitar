@@ -14,15 +14,32 @@ const GLYPHS = {
   T: [62, 'M0 0H62V22H42V100H20V22H0Z'],
   U: [62, 'M0 0H22V78H40V0H62V86L48 100H14L0 86Z'],
   m: [82, 'M0 38H70L82 50V100H62V57H51V100H31V57H20V100H0Z'],
+  // For the names of fretboard chords (Bbmaj7, F#m, Esus4, D/F#, ...).
+  a: [56, 'M0 38H56V100H0V64H36V54H0ZM20 78V86H36V78Z'],
+  d: [56, 'M36 0H56V100H0V38H36ZM20 54V84H36V54Z'],
+  i: [20, 'M0 16H20V30H0ZM0 38H20V100H0Z'],
+  j: [28, 'M8 16H28V30H8ZM8 38H28V100H0V86H8Z'],
+  s: [56, 'M0 38H56V54H20V61H56V100H0V84H36V77H0Z'],
+  u: [56, 'M0 38H20V82H36V38H56V100H0Z'],
+  b: [56, 'M0 0H20V38H56V100H0ZM20 54V84H36V54Z'],
+  '#': [56, 'M10 0H24V22H32V0H46V22H56V36H46V64H56V78H46V100H32V78H24V100H10V78H0V64H10V36H0V22H10ZM24 36V64H32V36Z'],
+  '/': [40, 'M26 0H40L14 100H0Z'],
+  '?': [56, 'M0 0H56V50H38V66H18V36H36V20H0ZM18 78H38V100H18Z'],
+  2: [56, 'M0 0H56V58H22V78H56V100H0V42H34V22H0Z'],
+  4: [56, 'M0 0H22V40H34V0H56V100H34V62H0Z'],
+  5: [56, 'M0 0H56V22H22V42H56V100H0V78H34V58H0Z'],
+  6: [56, 'M0 0H56V22H22V42H56V100H0ZM22 62V78H34V62Z'],
   7: [56, 'M0 0H56V24L36 100H12L31 22H0Z'],
+  9: [56, 'M0 0H56V100H0V78H34V58H0ZM22 20V40H34V20Z'],
 };
 
-// Lines letters up and returns { width, parts: [{ d, x, scale }] }.
+// Lines letters up and returns { width, parts: [{ d, x, scale }] }. Numbers and sharps sit
+// small and high, as in printed chord names; a flat after a note does too.
 function letter(text) {
   let x = 0;
-  const parts = [...text].map((ch) => {
+  const parts = [...text].map((ch, i) => {
     const [w, d] = GLYPHS[ch];
-    const scale = ch === '7' ? 0.6 : 1;
+    const scale = /[0-9#]/.test(ch) || (ch === 'b' && i > 0 && /[A-G]/.test(text[i - 1])) ? 0.6 : 1;
     const part = { d, x, scale };
     x += w * scale + 9;
     return part;

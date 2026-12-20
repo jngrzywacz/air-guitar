@@ -9,12 +9,15 @@ const SETS = {
 };
 const SOUNDS = { acoustic: 'Acoustic', clean: 'Clean', rock: 'Distorted' };
 
-const settings = { set: 'rock', sound: null, level: 3, vibe: true }; // sound null = whatever suits the set
+// sound null = whatever suits the set. neck = playing on the fretboard, shape = what is pressed there.
+const settings = { set: 'rock', sound: null, level: 3, vibe: true, neck: false, shape: 'x02210' };
 try {
   Object.assign(settings, JSON.parse(localStorage.getItem('air-guitar')));
 } catch { /* private mode: just use the defaults */ }
 if (!SETS[settings.set]) settings.set = 'rock';
 if (!SOUNDS[settings.sound]) settings.sound = null;
+if (!/^[x0-5]{6}$/.test(settings.shape)) settings.shape = 'x02210';
+settings.neck = settings.neck === true;
 const save = () => {
   try { localStorage.setItem('air-guitar', JSON.stringify(settings)); } catch { /* same */ }
 };
@@ -23,6 +26,7 @@ const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navig
 const touch = matchMedia('(pointer: coarse)').matches;
 const app = $('app');
 const deck = $('deck');
+const neck = $('neck');
 const stringsEl = $('strings');
 const currentSet = () => SETS[settings.set];
 const currentSound = () => settings.sound || currentSet().sound;
@@ -42,7 +46,9 @@ function heldPad() {
   return latched;
 }
 
+// A chord name, a fretboard shape like 'x02210', or null for a muted "chk".
 function heldChord(now = performance.now()) {
+  if (settings.neck) return settings.shape === 'xxxxxx' ? null : settings.shape;
   let pad = heldPad();
   if (pad === null && now - letGo.at < LATE) pad = letGo.pad;
   if (pad === null && panelOpen) pad = 0; // so test swings in the settings sound nice
@@ -72,6 +78,7 @@ function releaseAll() {
 }
 
 function showHeld() {
+  if (settings.neck) return showNeck();
   const held = heldPad();
   [...deck.children].forEach((el, i) => {
     el.classList.toggle('held', i === held);
@@ -79,6 +86,84 @@ function showHeld() {
   });
   Stage.chord = held === null ? null : currentSet().chords[held];
   showHint();
+}
+
+// --- The fretboard --------------------------------------------------------------------------
+
+const STRING_NAMES = ['Low E', 'A', 'D', 'G', 'B', 'High E'];
+
+function buildNeck() {
+  let html = '';
+  for (let s = 0; s < 6; s++) {
+    for (let f = 0; f <= 5; f++) {
+      html += `<button class="spot${f ? '' : ' open'}" data-s="${s}" data-f="${f}" style="--t:${(3.8 - s * 0.5).toFixed(1)}px">${f ? '' : '<span></span>'}</button>`;
+    }
+  }
+  html += '<button id="lift">Lift all</button>';
+  for (let f = 1; f <= 5; f++) html += `<span class="fret${f === 3 || f === 5 ? ' mark' : ''}" aria-hidden="true">${f}</span>`;
+  neck.innerHTML = html;
+}
+
+function showNeck() {
+  const frets = settings.shape;
+  neck.querySelectorAll('.spot').forEach((el) => {
+    const s = Number(el.dataset.s);
+    const f = Number(el.dataset.f);
+    const at = frets[s];
+    el.classList.toggle('muted', at === 'x');
+    if (f) {
+      el.classList.toggle('on', at === String(f));
+      el.setAttribute('aria-pressed', at === String(f));
+      el.setAttribute('aria-label', `${STRING_NAMES[s]} string, fret ${f}`);
+    } else {
+      el.firstChild.textContent = at === 'x' ? '✕' : at === '0' ? 'O' : '';
+      el.setAttribute('aria-label', `${STRING_NAMES[s]} string: ${at === 'x' ? 'muted' : 'played'}`);
+    }
+  });
+  Stage.chord = chordName(frets);
+  neck.setAttribute('aria-label', 'Fretboard, ' + (Stage.chord || 'all strings muted'));
+  showHint();
+}
+
+function setShape(shape) {
+  settings.shape = shape;
+  showNeck();
+  save();
+}
+
+// Tap a fret to press it, tap it again to lift the finger. Tap the nut end to mute a string.
+function tapSpot(el) {
+  const s = Number(el.dataset.s);
+  const f = el.dataset.f;
+  const frets = [...settings.shape];
+  if (f === '0') frets[s] = frets[s] === 'x' ? '0' : 'x';
+  else frets[s] = frets[s] === f ? '0' : f;
+  setShape(frets.join(''));
+}
+
+neck.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.spot');
+  if (!el || e.button) return;
+  e.preventDefault(); // no focus ring, no double handling as a click
+  tapSpot(el);
+});
+neck.addEventListener('click', (e) => {
+  if (e.target.id === 'lift') return setShape('000000');
+  // Enter on a focused spot, or a screen reader.
+  const el = e.target.closest('.spot');
+  if (el && e.detail === 0) tapSpot(el);
+});
+
+function setMode(onNeck) {
+  settings.neck = onNeck;
+  neck.hidden = !onNeck;
+  deck.hidden = onNeck;
+  releaseAll();
+  // The fretboard plays notes no chord button uses; get them ready in the background.
+  if (onNeck) preparePlucks([], undefined, NECK_NOTES);
+  showSettings();
+  layout();
+  save();
 }
 
 // --- Strumming ----------------------------------------------------------------------
@@ -196,7 +281,9 @@ function soundLost() {
 function showHint() {
   const swing = motion === 'on' || motion === 'waiting';
   let text = '';
-  if (playing && strums < 3) {
+  if (playing && strums < 3 && settings.neck) {
+    text = swing ? 'Press the frets, then swing' : touch ? 'Press the frets, then swipe the strings' : 'Click the frets, then drag across the strings';
+  } else if (playing && strums < 3) {
     if (heldPad() !== null) text = swing ? 'Now swing the phone down' : touch ? 'Now swipe the strings' : 'Now drag across the strings, or press Space';
     else text = touch ? 'Hold a chord with your thumb' : 'Click a chord, or hold a key 1–' + currentSet().chords.length;
   }
@@ -229,7 +316,7 @@ function layout() {
   const tall = stringsEl.offsetHeight;
   const first = top + tall * 0.1 + 4;
   const last = top + tall * 0.72;
-  Stage.floor = playing ? deck.offsetTop : h;
+  Stage.floor = playing ? (settings.neck ? neck : deck).offsetTop : h;
   Stage.strings = playing ? [0, 1, 2, 3, 4, 5].map((i) => first + ((last - first) * i) / 5) : [];
   Stage.resize(w, h);
 }
@@ -412,6 +499,10 @@ function buttons(row, entries, choose) {
 const mark = (row, value) => [...row.children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.value === String(value)));
 
 function showSettings() {
+  mark($('modes'), settings.neck ? 'neck' : 'chords');
+  $('modehelp').textContent = settings.neck
+    ? 'Tap a spot on the frets to press it, and tap it again to lift your finger. Tap O at the left end to mute a string. Then swing.'
+    : 'Hold a chord button with your thumb, then swing.';
   mark($('sets'), settings.set);
   mark($('sounds'), currentSound());
   mark($('levels'), settings.level);
@@ -431,6 +522,7 @@ function openSet(name) {
   save();
 }
 
+buttons($('modes'), [['chords', 'Chord buttons'], ['neck', 'Fretboard']], (mode) => setMode(mode === 'neck'));
 buttons($('sets'), Object.entries(SETS).map(([id, s]) => [id, s.label]), openSet);
 buttons($('sounds'), Object.entries(SOUNDS), (sound) => {
   settings.sound = sound;
@@ -535,7 +627,7 @@ $('intro').onclick = () => {
 };
 
 function openingChord() {
-  Sound.guitar.strum(currentSet().chords[0], 'down', 0.7).forEach(({ string, after }) => Stage.pluck(string, 0.8, after));
+  Sound.guitar.strum(settings.neck ? heldChord() : currentSet().chords[0], 'down', 0.7).forEach(({ string, after }) => Stage.pluck(string, 0.8, after));
   Stage.flare(1);
   Stage.heat = 0.8;
 }
@@ -557,6 +649,9 @@ function soundRunning() {
 
 $('intro').querySelector('.sign').innerHTML = letterSvg('AIR') + letterSvg('GUITAR');
 Stage.init($('stage'));
+buildNeck();
+neck.hidden = !settings.neck;
+deck.hidden = settings.neck;
 openSet(settings.set);
 setMotion('off');
 showInstall();
@@ -564,7 +659,7 @@ layout();
 addEventListener('resize', layout);
 if (screen.orientation) screen.orientation.addEventListener?.('change', layout);
 addEventListener('orientationchange', () => setTimeout(layout, 60));
-preparePlucks(currentSet().chords);
+preparePlucks(currentSet().chords, undefined, settings.neck ? NECK_NOTES : []);
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -4,6 +4,7 @@ Hold a chord on the screen with your thumb and swing the phone to strum.
 
 - Down and up strums sound different, harder swings are louder, no chord = a muted "chk"
 - Four chord sets, three guitar sounds, all made in code (no sound files)
+- Fretboard mode (in settings): tap spots on frets 1–5 to press them, tap the left end to mute a string; the app names whatever chord you make
 - No motion sensor? Swipe across the strings, or use a computer: keys 1–6 hold a chord, Space and the up arrow strum
 - Installs to the home screen and works offline
 - No accounts, ads or tracking. Plain HTML, CSS and JavaScript, no build step

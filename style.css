@@ -95,7 +95,7 @@ header {
 
 /* --- Chord pads --- */
 
-#deck {
+#deck, #neck {
   position: relative;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -129,6 +129,45 @@ header {
 .pad.held::before { opacity: 0; }
 
 #app.broad #deck { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; height: calc(var(--h, 100vh) * 0.3); min-height: 110px; }
+
+/* --- Fretboard: low E on top, the nut on the left, frets getting narrower up the neck --- */
+
+#neck {
+  grid-template-columns: minmax(44px, 0.7fr) 1fr 0.95fr 0.9fr 0.85fr 0.8fr;
+  grid-template-rows: repeat(6, minmax(0, 1fr)) 34px;
+  gap: 0;
+}
+.spot { position: relative; min-height: 0; background: #1c120d; border-right: 3px solid #77716a; touch-action: none; }
+.spot.open { border-right: 8px solid var(--lamp); }
+/* The string. */
+.spot::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 50%;
+  height: var(--t);
+  margin-top: calc(var(--t) / -2);
+  background: #d9c7a0;
+}
+.spot.open::before { left: 52%; }
+.spot.muted::before { background: #5a4c40; }
+/* The finger. */
+.spot.on::after {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  width: min(34px, 80%); aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--gel2);
+  box-shadow: 0 0 0 3px var(--black);
+}
+.spot.open span { position: absolute; left: 0; width: 52%; top: 50%; transform: translateY(-50%); text-align: center; font-size: 19px; color: var(--dim); }
+.spot.muted span { color: var(--gel); }
+#neck .fret { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 15px; }
+#neck .fret.mark { color: var(--lamp); }
+#neck .fret.mark::before { content: ""; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: var(--gel2); }
+#lift { font-size: 14px; white-space: nowrap; color: var(--lamp); background: #2a1c1c; margin: 3px 4px 0 0; }
+#app.broad #neck { height: calc(var(--h, 100vh) * 0.4); min-height: 200px; }
 #app.broad header { grid-template-columns: 1fr 1fr auto; gap: 0 20px; }
 #app.broad #sets { grid-column: auto; }
 
@@ -194,7 +233,7 @@ header {
   padding: calc(var(--top) + 20px) 20px calc(var(--bottom) + 20px);
   text-align: center;
 }
-#app.closed > header, #app.closed > #strings, #app.closed > #deck { visibility: hidden; }
+#app.closed > header, #app.closed > #strings, #app.closed > #deck, #app.closed > #neck { visibility: hidden; }
 .sign { display: grid; gap: 10px; width: min(86%, calc(var(--h, 100vh) * 0.55)); transform: skewY(-6deg); margin-bottom: 34px; }
 .sign svg { display: block; width: 100%; }
 .sign svg:first-child { fill: var(--lamp); }
