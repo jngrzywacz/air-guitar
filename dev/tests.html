@@ -45,7 +45,7 @@ function strokes(list) {
 
 // Samples a movement the way a phone would, and runs it through the real detector.
 // The phone tilts with the swing and also moves forwards, like a forearm does.
-function run({ height, seconds, level = 3, rate = 60, ios = false, gyro = true, shake = null, jitter = 2, sideways = 0.35, tiltError = 0.04 }) {
+function run({ height, seconds, level = 3, rate = 60, ios = false, gyro = true, shake = null, jitter = 2, sideways = 0.35, tiltError = 0.04, clip = Infinity, lag = 0 }) {
   const detector = new StrumDetector(level);
   const hits = [];
   const d = 0.002;
@@ -60,9 +60,12 @@ function run({ height, seconds, level = 3, rate = 60, ios = false, gyro = true, 
     const turn = (f, u, a) => ({ x: 0, y: f * Math.cos(a) + u * Math.sin(a), z: -f * Math.sin(a) + u * Math.cos(a) });
     const n = () => noise() * 0.12;
     const full = turn(fwd, up + G, tilt);
-    const gravity = turn(0, G, tilt + tiltError); // phones never know the tilt exactly
+    // Phones never know the tilt exactly, and their guess lags behind fast turns.
+    const gravity = turn(0, G, tilt + tiltError + lag * (0.6 + 1.4 * height(t - 0.06) - tilt));
     const sign = ios ? -1 : 1;
-    const g = { x: sign * (full.x + n()), y: sign * (full.y + n()), z: sign * (full.z + n()) };
+    // Phone sensors max out, often somewhere between 2 and 16 g.
+    const cut = (v) => Math.max(-clip, Math.min(clip, v));
+    const g = { x: sign * cut(full.x + n()), y: sign * cut(full.y + n()), z: sign * cut(full.z + n()) };
     const a = gyro ? { x: g.x - sign * gravity.x, y: g.y - sign * gravity.y, z: g.z - sign * gravity.z } : null;
     const hit = detector.add(t * 1000 + noise() * jitter, a, g);
     if (hit) hits.push({ ...hit, t });
@@ -114,6 +117,17 @@ for (const ios of [false, true]) {
 }
 motionCase('One hard swing with the hand bouncing back 15%', strokes([{ at: 0.5, len: 0.18, by: -0.5 }]).concat({ at: 0.66, len: 0.16, from: 0, to: 0.075, silent: true }), {});
 motionCase('Fast, with light up strums', strokes(Array.from({ length: 24 }, (_, i) => ({ at: 0.5 + i * 0.16, len: i % 2 ? 0.16 : 0.12, by: i % 2 ? 0.13 : -0.13 }))), {});
+const hardHit = (by, len, back, blen) => [{ at: 0.5, len, from: 0, to: -by }, { at: 0.5 + len * 0.85, len: blen, from: 0, to: by * back, silent: true }];
+motionCase('Hard swing, hand bouncing back 30%', hardHit(0.5, 0.18, 0.3, 0.18), {});
+motionCase('Hard swing, hand bouncing back 40%', hardHit(0.5, 0.18, 0.4, 0.18), {});
+motionCase('Very hard swing, sensor maxed out at 4 g, slow gravity guess', hardHit(0.7, 0.15, 0.25, 0.15), { clip: 39, lag: 1, sideways: 1 });
+motionCase('Very hard swing, sensor maxed out at 2 g, 30% bounce', hardHit(0.7, 0.15, 0.3, 0.15), { clip: 19.6, lag: 1 });
+motionCase('Arm raised slowly, then a hard down strum', [{ at: 0.3, len: 0.35, from: 0, to: 0.25, silent: true }, { at: 0.68, len: 0.18, from: 0.25, to: -0.25 }], {});
+motionCase('Arm raised fast, then a hard down strum', [{ at: 0.3, len: 0.22, from: 0, to: 0.3, silent: true }, { at: 0.55, len: 0.17, from: 0.3, to: -0.3 }], { clip: 39 });
+motionCase('Hard strumming, sensor maxed out at 8 g', beat(16, 0.2, 0.2, 0.5), { clip: 78, lag: 1 });
+// The first up strum after a pause has to be at least about 60% as fast as the down before it,
+// or it is taken for the hand bouncing back. After that, much lighter up strums count too.
+motionCase('Down then lighter up strums', strokes(Array.from({ length: 24 }, (_, i) => ({ at: 0.5 + i * 0.25, len: i % 2 ? 0.18 : 0.14, by: i % 2 ? (i === 1 ? 0.22 : 0.12) : -0.25 }))), {});
 motionCase('Only down swings, hand lifted back slowly', [0, 1, 2, 3].flatMap((i) => [
   { at: 0.5 + i * 1.2, len: 0.25, from: 0.35, to: 0 }, { at: 0.8 + i * 1.2, len: 0.85, from: 0, to: 0.35, silent: true }]), {});
 motionCase('Vibration motor buzzing after each strum', beat(16, 0.3, 0.25, 0.28), { shake: (t, hits) => { const s = hits.at(-1); return s && t - s.t < 0.04 ? [noise() * 5, noise() * 5] : [0, 0]; } });
