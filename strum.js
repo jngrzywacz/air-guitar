@@ -23,6 +23,9 @@ const FAST_MEMORY = 450;
 const PUSH_MEMORY = 200; // ms; speed has to come from a push just now, not from old braking
 const SAME_WAY_GAP = 160; // ms between two strums in the same direction
 const OTHER_WAY_GAP = 70; // ms between a down strum and an up strum
+const IN_TIME = 900; // ms; an up strum only counts this soon after another strum
+const ALONE = 600; // ms; a strum with nothing this close before it stands alone
+const BOUNCE_TIME = 350; // ms after a lone strum when moving back is just the hand bouncing
 
 class StrumDetector {
   constructor(level = 3) {
@@ -45,7 +48,7 @@ class StrumDetector {
     this.top = 0;
     this.fired = false;
     this.quiet = 0;
-    this.last = { t: -1e9, side: 0, top: 0, gap: 1e9 };
+    this.last = { t: -1e9, side: 0, top: 0, gap: 1e9, back: true };
     this.level = 0; // 1 = just enough for a strum; drives the meter in the settings
   }
 
@@ -98,6 +101,8 @@ class StrumDetector {
     }
     const along = lift * side;
     const fast = Math.abs(this.speed);
+    // To strum the same way twice, the hand has to go back in between.
+    if (side === -this.last.side && fast > this.need.speed * 0.4) this.last.back = true;
     this.push = Math.max(this.push * Math.exp(-ms / PUSH_MEMORY), along);
     this.hardest = Math.max(this.hardest, along);
     this.top = Math.max(this.top, fast);
@@ -116,9 +121,14 @@ class StrumDetector {
     const peaked = along < this.hardest * 0.9 || fast > this.need.speed * 2.2;
     const gap = side === this.last.side ? SAME_WAY_GAP : OTHER_WAY_GAP;
     if (fast < Math.max(this.need.speed, bounce) || this.push < this.need.push || !peaked || since < gap) return null;
+    if (side === this.last.side && !this.last.back) return null;
+    // Players start with a down strum. A lone upward move is the arm getting ready for one.
+    if (side > 0 && since > IN_TIME) return null;
+    // Right after a lone strum, a much weaker move the other way is the hand bouncing back.
+    if (side !== this.last.side && this.last.gap > ALONE && since < BOUNCE_TIME && fast < this.last.top * 0.6) return null;
 
     this.fired = true;
-    this.last = { t, side, top: fast, gap: since };
+    this.last = { t, side, top: fast, gap: since, back: false };
     const { push } = this.need;
     const strength = Math.log(this.hardest / push) / Math.log(HARDEST_PUSH / push);
     return { dir: side < 0 ? 'down' : 'up', strength: Math.min(1, Math.max(0, strength)) };

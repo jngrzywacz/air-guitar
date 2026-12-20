@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone so it works with no internet.
 // It opens from the saved copy at once and refreshes that copy in the background,
 // so a new version shows up the next time the app is opened.
-const CACHE = 'air-guitar-v2';
+const CACHE = 'air-guitar-v3';
 const FILES = [
   './', 'style.css', 'glyphs.js', 'audio.js', 'strum.js', 'stage.js', 'main.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',

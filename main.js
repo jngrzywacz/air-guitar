@@ -514,8 +514,9 @@ async function holdUpright() {
 
 $('intro').onclick = () => {
   if (playing) return;
+  // Ask about motion first: iPhones only allow the question straight from the tap.
+  const asked = startMotion();
   const ready = Sound.unlock();
-  startMotion();
   holdUpright();
   keepAwake();
   playing = true;
@@ -524,14 +525,35 @@ $('intro').onclick = () => {
   showSettings();
   layout();
   showHint();
-  // Opening chord: shows at once whether the sound works.
-  ready.then(() => {
-    if (!Sound.ready) return soundLost();
-    Sound.guitar.strum(currentSet().chords[0], 'down', 0.7).forEach(({ string, after }) => Stage.pluck(string, 0.8, after));
-    Stage.flare(1);
-    Stage.heat = 0.8;
+  // Opening chord: shows at once whether the sound works. It waits for the motion question
+  // (on iPhones it pauses the sound) and for the sound to really run, because phones take a
+  // moment to start their speaker and would swallow a chord played straight away.
+  Promise.all([ready, asked]).then(soundRunning).then((ok) => {
+    if (ok) openingChord();
+    else notice('sound', 'Tap to turn the sound on.', 'Sound on', () => Sound.wake().then(soundRunning).then((on) => (on ? openingChord() : soundLost())));
   });
 };
+
+function openingChord() {
+  Sound.guitar.strum(currentSet().chords[0], 'down', 0.7).forEach(({ string, after }) => Stage.pluck(string, 0.8, after));
+  Stage.flare(1);
+  Stage.heat = 0.8;
+}
+
+// True once the sound clock is really moving; false if it is still stuck after a while.
+function soundRunning() {
+  if (Sound.ctx && Sound.ctx.state !== 'running') Sound.unlock();
+  return new Promise((done) => {
+    const start = Sound.ctx ? Sound.ctx.currentTime : 0;
+    const until = performance.now() + 1500;
+    const check = () => {
+      if (Sound.ready && Sound.ctx.currentTime > start + 0.08) return done(true);
+      if (performance.now() > until) return done(false);
+      setTimeout(check, 25);
+    };
+    check();
+  });
+}
 
 $('intro').querySelector('.sign').innerHTML = letterSvg('AIR') + letterSvg('GUITAR');
 Stage.init($('stage'));
